@@ -25,8 +25,8 @@ class Step1Result:
     with_reach_data: int
 
 
-def run_step1(query: str, top_n: int = DEFAULT_TOP_N) -> Step1Result:
-    advertiser = resolve_advertiser(query)
+def run_step1(query: str, top_n: int = DEFAULT_TOP_N, domain: str | None = None) -> Step1Result:
+    advertiser = resolve_advertiser(query, domain=domain)
     slug = slugify(advertiser.page_name)
     cache_dir = CACHE_DIR / slug
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -76,6 +76,8 @@ def print_report(result: Step1Result) -> None:
     print(f"Adverteerder herkend als: {adv.page_name}  (page ID: {adv.page_id})")
     if adv.category:
         print(f"  categorie: {adv.category}, {adv.like_count or 0} likes")
+    if adv.domain_check:
+        print(f"  bevestigd via domein-check: {adv.domain_check}")
     if adv.alternates:
         print("  Let op, er waren andere gelijkende pagina's; ik koos bovenstaande. Alternatieven:")
         for alt in adv.alternates:

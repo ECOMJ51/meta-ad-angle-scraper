@@ -3,10 +3,10 @@
 
 Typical flow for a new competitor:
 
-    python main.py reach "Vera's Copper"
+    python main.py reach "Vera's Copper" --domain veras-copper.com
     # -> reports total actives + reach numbers, you confirm a count
 
-    python main.py fetch "Vera's Copper" --count 60
+    python main.py fetch "Vera's Copper" --domain veras-copper.com --count 60
     python main.py dedupe "Vera's Copper"
     python main.py angles "Vera's Copper"
     python main.py organize "Vera's Copper"
@@ -17,7 +17,12 @@ Typical flow for a new competitor:
 
 Or run steps 2-6 in one go once you've confirmed a count:
 
-    python main.py run "Vera's Copper" --count 60
+    python main.py run "Vera's Copper" --domain veras-copper.com --count 60
+
+Pass --domain whenever a name search could match more than one Facebook
+page (a brand's main page, a fan page, an old page, ...): the tool then
+checks each candidate's public "About" section for that domain (Website
+field first, then any mention) before falling back to a plain name match.
 """
 
 from __future__ import annotations
@@ -34,27 +39,27 @@ from adscraper.utils import slugify
 def cmd_reach(args: argparse.Namespace) -> None:
     from adscraper.reach_report import print_report, run_step1
 
-    result = run_step1(args.query, top_n=args.top)
+    result = run_step1(args.query, top_n=args.top, domain=args.domain)
     print_report(result)
 
 
 def cmd_fetch(args: argparse.Namespace) -> None:
     from adscraper.fetch_ads import run_step2
 
-    run_step2(args.query, count=args.count)
+    run_step2(args.query, count=args.count, domain=args.domain)
 
 
 def cmd_dedupe(args: argparse.Namespace) -> None:
     from adscraper.dedupe import run_step3
 
-    slug = _slug_for(args.query)
+    slug = _slug_for(args.query, args.domain)
     run_step3(slug)
 
 
 def cmd_angles(args: argparse.Namespace) -> None:
     from adscraper.angles import run_step4
 
-    advertiser = resolve_advertiser(args.query)
+    advertiser = resolve_advertiser(args.query, domain=args.domain)
     slug = slugify(advertiser.page_name)
     run_step4(slug, advertiser.page_name)
 
@@ -62,7 +67,7 @@ def cmd_angles(args: argparse.Namespace) -> None:
 def cmd_organize(args: argparse.Namespace) -> None:
     from adscraper.organize import run_step5
 
-    advertiser = resolve_advertiser(args.query)
+    advertiser = resolve_advertiser(args.query, domain=args.domain)
     slug = slugify(advertiser.page_name)
     run_step5(slug, advertiser.page_name)
 
@@ -70,7 +75,7 @@ def cmd_organize(args: argparse.Namespace) -> None:
 def cmd_verify(args: argparse.Namespace) -> None:
     from adscraper.verify import run_step6
 
-    slug = _slug_for(args.query)
+    slug = _slug_for(args.query, args.domain)
     ok = run_step6(slug, expected_count=args.count)
     sys.exit(0 if ok else 1)
 
@@ -78,7 +83,7 @@ def cmd_verify(args: argparse.Namespace) -> None:
 def cmd_spotcheck(args: argparse.Namespace) -> None:
     from adscraper.spotcheck import run_step7
 
-    advertiser = resolve_advertiser(args.query)
+    advertiser = resolve_advertiser(args.query, domain=args.domain)
     slug = slugify(advertiser.page_name)
     run_step7(slug, advertiser.page_id, sample_size=args.sample)
 
@@ -90,11 +95,11 @@ def cmd_run(args: argparse.Namespace) -> None:
     from adscraper.organize import run_step5
     from adscraper.verify import run_step6
 
-    advertiser = resolve_advertiser(args.query)
+    advertiser = resolve_advertiser(args.query, domain=args.domain)
     slug = slugify(advertiser.page_name)
 
     print("=== Stap 2: ads en copy ophalen ===")
-    run_step2(args.query, count=args.count)
+    run_step2(args.query, count=args.count, domain=args.domain)
     print("\n=== Stap 3: duplicaten bepalen ===")
     run_step3(slug)
     print("\n=== Stap 4: angles afleiden en indelen ===")
@@ -105,13 +110,13 @@ def cmd_run(args: argparse.Namespace) -> None:
     run_step6(slug, expected_count=args.count)
 
 
-def _slug_for(query: str) -> str:
+def _slug_for(query: str, domain: str | None) -> str:
     """Resolve to a slug without re-hitting the network when a cache for
     this advertiser name already exists."""
     guess = slugify(query)
     if (CACHE_DIR / guess).exists():
         return guess
-    advertiser = resolve_advertiser(query)
+    advertiser = resolve_advertiser(query, domain=domain)
     return slugify(advertiser.page_name)
 
 
@@ -120,40 +125,50 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Lokale Meta Ad Library concurrent-scraper")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    domain_help = "Merkdomein (bv. veras-copper.com) om de juiste pagina te bevestigen als de naam meerdere kandidaten oplevert"
+
     p_reach = sub.add_parser("reach", help="Stap 1: alleen metadata + reach-rapport")
     p_reach.add_argument("query", help="Naam of Ad Library-URL van de concurrent")
+    p_reach.add_argument("--domain", default=None, help=domain_help)
     p_reach.add_argument("--top", type=int, default=DEFAULT_TOP_N)
     p_reach.set_defaults(func=cmd_reach)
 
     p_fetch = sub.add_parser("fetch", help="Stap 2: ads/copy/creatives downloaden")
     p_fetch.add_argument("query")
+    p_fetch.add_argument("--domain", default=None, help=domain_help)
     p_fetch.add_argument("--count", type=int, default=DEFAULT_TOP_N)
     p_fetch.set_defaults(func=cmd_fetch)
 
     p_dedupe = sub.add_parser("dedupe", help="Stap 3: origineel/duplicate/hookvariant bepalen")
     p_dedupe.add_argument("query")
+    p_dedupe.add_argument("--domain", default=None, help=domain_help)
     p_dedupe.set_defaults(func=cmd_dedupe)
 
     p_angles = sub.add_parser("angles", help="Stap 4: angles ontdekken + indelen (Anthropic API)")
     p_angles.add_argument("query")
+    p_angles.add_argument("--domain", default=None, help=domain_help)
     p_angles.set_defaults(func=cmd_angles)
 
     p_organize = sub.add_parser("organize", help="Stap 5: mappen/bestanden/_index.csv schrijven")
     p_organize.add_argument("query")
+    p_organize.add_argument("--domain", default=None, help=domain_help)
     p_organize.set_defaults(func=cmd_organize)
 
     p_verify = sub.add_parser("verify", help="Stap 6: interne controle")
     p_verify.add_argument("query")
+    p_verify.add_argument("--domain", default=None, help=domain_help)
     p_verify.add_argument("--count", type=int, default=None)
     p_verify.set_defaults(func=cmd_verify)
 
     p_spot = sub.add_parser("spotcheck", help="Stap 7 (optioneel): steekproef terugvergelijken met live Ad Library")
     p_spot.add_argument("query")
+    p_spot.add_argument("--domain", default=None, help=domain_help)
     p_spot.add_argument("--sample", type=int, default=5)
     p_spot.set_defaults(func=cmd_spotcheck)
 
     p_run = sub.add_parser("run", help="Stap 2 t/m 6 in één keer, na bevestigd aantal uit 'reach'")
     p_run.add_argument("query")
+    p_run.add_argument("--domain", default=None, help=domain_help)
     p_run.add_argument("--count", type=int, default=DEFAULT_TOP_N)
     p_run.set_defaults(func=cmd_run)
 

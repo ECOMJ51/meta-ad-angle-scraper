@@ -79,8 +79,8 @@ def _ad_format(ad: dict[str, Any]) -> str:
     return "unknown"
 
 
-def run_step2(query: str, count: int = DEFAULT_TOP_N) -> Path:
-    advertiser = resolve_advertiser(query)
+def run_step2(query: str, count: int = DEFAULT_TOP_N, domain: str | None = None) -> Path:
+    advertiser = resolve_advertiser(query, domain=domain)
     slug = slugify(advertiser.page_name)
     cache_dir = CACHE_DIR / slug
     cache_dir.mkdir(parents=True, exist_ok=True)

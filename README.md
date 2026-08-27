@@ -56,16 +56,16 @@ staat los van je Claude-chatgebruik.
 
 ```bash
 # Stap 1: alleen metadata + reach-rapport (nog geen downloads)
-python main.py reach "Vera's Copper"
+python main.py reach "Vera's Copper" --domain veras-copper.com
 
-#   -> meldt: totaal actieve ads, reach van ad1, reach van ad60(of minder)
+#   -> meldt: totaal actieve ads, reach van ad1, reach van ad60 (of minder)
 #   -> vraag: "60 pakken, of een ander aantal?"
 
 # Stap 2 t/m 6 in één keer, met het aantal dat jij bevestigt:
-python main.py run "Vera's Copper" --count 60
+python main.py run "Vera's Copper" --domain veras-copper.com --count 60
 
 # ...of stap voor stap:
-python main.py fetch "Vera's Copper" --count 60
+python main.py fetch "Vera's Copper" --domain veras-copper.com --count 60
 python main.py dedupe "Vera's Copper"
 python main.py angles "Vera's Copper"
 python main.py organize "Vera's Copper"
@@ -75,14 +75,25 @@ python main.py verify "Vera's Copper"
 python main.py spotcheck "Vera's Copper" --sample 5
 ```
 
-Volgende keer gewoon een andere naam/URL meegeven — geen codewijzigingen
-nodig. Je kunt ook direct een Ad Library-URL (`...view_all_page_id=...`)
-of een numeriek page ID meegeven in plaats van een naam.
+Volgende keer gewoon een andere naam/URL/domein meegeven — geen
+codewijzigingen nodig. Je kunt ook direct een Ad Library-URL
+(`...view_all_page_id=...`) of een numeriek page ID meegeven in plaats van
+een naam.
 
 De adverteerder wordt herkend op zijn Facebook-pagina (page ID), nooit op
 trefwoord, om te voorkomen dat ads van andere merken meegenomen worden.
-Zijn er meerdere gelijkende pagina's, dan kiest de tool de exacte
-naam-match en meldt de alternatieven in het rapport.
+Levert de naam meerdere gelijkende pagina's op (een hoofdpagina, een
+fanpagina, een oude pagina, ...), geef dan `--domain` mee: de tool haalt
+dan de publieke "Info"-sectie van elke kandidaat op en kiest de pagina
+waarvan het **Website-veld** exact dat domein is (sterker signaal dan het
+domein ergens los tegenkomen, bv. in een e-mailadres). Zonder match valt
+de tool terug op de exacte naam-match en meldt de alternatieven in het
+rapport.
+
+Voorbeeld Vera's Copper: de naam "Vera's Copper" matcht zowel de pagina
+"Vera's Copper" (Business Service, Website-veld = veras-copper.com) als
+"Vera's Copper Jewelry" (Fan page, alleen een e-mailadres op dat domein).
+Met `--domain veras-copper.com` kiest de tool automatisch de eerste.
 
 ## Output
 
