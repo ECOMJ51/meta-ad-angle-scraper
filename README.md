@@ -1,0 +1,151 @@
+# Meta Ad Library concurrent-scraper
+
+Lokale tool die actieve advertenties van één concurrent uit de Meta Ad
+Library haalt, sorteert op reach, indeelt per "angle" (de emotionele hook
+die de advertentie gebruikt), en per advertentie de creative + volledige
+ad copy als los tekstbestand wegschrijft.
+
+Alles draait lokaal. Er is geen Meta developer-account, API-token of
+identiteitsverificatie nodig.
+
+## Gekozen scraper-basis
+
+[`meta-ads-collector`](https://github.com/promisingcoder/MetaAdsCollector)
+(PyPI, MIT-license, actieve CI, recente commits). Reverse-engineert
+dezelfde interne GraphQL-endpoint die `facebook.com/ads/library` zelf
+gebruikt, en geeft per ad terug: Ad Archive ID (Library ID), startdatum,
+primary text, creative-URL's (afbeelding/video) en een reach-/impressie-veld
+— precies wat nodig is. De officiële Meta Ad Library API is hiervoor géén
+alternatief: die geeft impressies/spend alleen voor politieke/issue-ads,
+niet voor gewone commerciële ads zoals dit project nodig heeft.
+
+We gebruiken de low-level client van dit package rechtstreeks (in plaats
+van de high-level `search()`-wrapper) om `country="ALL"` (alle landen) en
+een eigen hervatbare cache/backoff-laag te kunnen toevoegen — zie
+"Rate limits" hieronder.
+
+## Belangrijk om te weten over "reach"
+
+Meta publiceert een exact reach-/impressiecijfer alleen voor politieke/
+issue-ads en voor ads die onder de EU-transparantieregels (DSA) vallen.
+Voor gewone commerciële ads laat de Ad Library vaak GEEN reach-cijfer zien.
+Deze tool valt daarom automatisch terug in deze volgorde:
+
+1. `reach` (als Meta die publiceert)
+2. `estimated_audience_size` (het EU-DSA "geschatte doelgroep"-cijfer)
+3. `impressions`
+4. geen van drieën beschikbaar → gesorteerd op startdatum, en het rapport
+   in stap 1 meldt expliciet dat er geen reach-data is.
+
+Elk .txt-bestand en de `_index.csv` vermelden welke bron gebruikt is, zodat
+nooit een cijfer wordt gepresenteerd dat Meta niet daadwerkelijk publiceert.
+
+## Installatie
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env           # vul je ANTHROPIC_API_KEY in
+```
+
+Model: `claude-sonnet-4-6`. Deze key is alleen voor stap 4 (angles) en
+staat los van je Claude-chatgebruik.
+
+## Gebruik
+
+```bash
+# Stap 1: alleen metadata + reach-rapport (nog geen downloads)
+python main.py reach "Vera's Copper"
+
+#   -> meldt: totaal actieve ads, reach van ad1, reach van ad60(of minder)
+#   -> vraag: "60 pakken, of een ander aantal?"
+
+# Stap 2 t/m 6 in één keer, met het aantal dat jij bevestigt:
+python main.py run "Vera's Copper" --count 60
+
+# ...of stap voor stap:
+python main.py fetch "Vera's Copper" --count 60
+python main.py dedupe "Vera's Copper"
+python main.py angles "Vera's Copper"
+python main.py organize "Vera's Copper"
+python main.py verify "Vera's Copper"
+
+# Optioneel, alleen op verzoek (stap 7):
+python main.py spotcheck "Vera's Copper" --sample 5
+```
+
+Volgende keer gewoon een andere naam/URL meegeven — geen codewijzigingen
+nodig. Je kunt ook direct een Ad Library-URL (`...view_all_page_id=...`)
+of een numeriek page ID meegeven in plaats van een naam.
+
+De adverteerder wordt herkend op zijn Facebook-pagina (page ID), nooit op
+trefwoord, om te voorkomen dat ads van andere merken meegenomen worden.
+Zijn er meerdere gelijkende pagina's, dan kiest de tool de exacte
+naam-match en meldt de alternatieven in het rapport.
+
+## Output
+
+```
+output/<concurrent-slug>/
+  _angles.md          de ontdekte angles + uitleg
+  _index.csv          ad, library_id, datum, reach, format, angle, status,
+                       duplicate_van, copy_bestand, creative_bestand
+  01-<angle-slug>/
+    ad1_<LibraryID>.<jpg|mp4>
+    ad1_<eerste2woorden>.txt
+    ad4_hookvariant_<LibraryID>.jpg
+    ad4_hookvariant_<eerste2woorden>.txt
+  02-<angle-slug>/
+    ...
+```
+
+`ad1` = hoogste reach, aflopend. Elk `.txt`-bestand begint met een kopje
+(ad-nummer, angle, Library ID, datum, reach, format, status, creative-naam)
+gevolgd door de volledige primary text.
+
+`output/` en `cache/` staan in `.gitignore`: dit zijn scrape-resultaten met
+gedownloade ad-creatives, geen broncode.
+
+## Rate limits & hervatten
+
+Meta rate-limit de Ad Library agressief. Stap 1 en 2 slaan hun voortgang
+na elke pagina/download op in `cache/<slug>/`. Bij een rate limit wacht de
+tool met oplopende backoff (tot 12 pogingen); loopt het toch vast, dan stopt
+het commando met een duidelijke melding en kun je het later gewoon opnieuw
+starten — het hervat automatisch vanaf waar het bleef, niets wordt dubbel
+opgehaald.
+
+**Let op:** vanaf een cloud/datacenter-IP (zoals in een cloud-sandbox) kan
+Meta het ad-resultaten-endpoint direct blokkeren, ook al werkt de
+pagina-zoekopdracht (naam → page ID) daar wel. Draai de tool voor het echte
+werk op je eigen laptop/kantoor-IP — daar is dit endpoint doorgaans niet
+voorgeblokkeerd.
+
+## Stap 3 — duplicaten (geen AI)
+
+Puur in code, met perceptuele beeld-hash (`imagehash.phash`, drempel
+configureerbaar in `adscraper/config.py`) voor "zelfde creative", en
+genormaliseerde tekstvergelijking voor "zelfde copy". Zeer gelijkende copy
+met een andere eerste zin wordt "hookvariant". Bij een duplicaten-groep
+houdt de ad met de hoogste reach status "origineel".
+
+## Projectstructuur
+
+```
+main.py                 CLI met subcommando's reach/fetch/dedupe/angles/organize/verify/spotcheck/run
+adscraper/
+  config.py              paden, model-naam, drempelwaarden
+  advertiser.py          naam/URL -> page ID (nooit trefwoord)
+  client.py              hervatbare crawl + rate-limit backoff (country=ALL)
+  ranking.py             reach-fallback-logica + sorteren
+  reach_report.py        stap 1
+  fetch_ads.py            stap 2
+  dedupe.py               stap 3
+  angles.py               stap 4 (Anthropic, twee doorgangen)
+  organize.py             stap 5
+  verify.py               stap 6
+  spotcheck.py            stap 7 (optioneel)
+cache/                   ruwe, hervatbare scrape-state (gitignored)
+output/                  eindresultaat per concurrent (gitignored)
+```

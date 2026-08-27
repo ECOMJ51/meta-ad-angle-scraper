@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+agent-tools/
+
+# Runtime data: raw scrape cache and generated per-competitor output.
+# Both contain downloaded ad creatives / copy scraped from Meta and should
+# never be committed to git.
+/cache/
+/output/
