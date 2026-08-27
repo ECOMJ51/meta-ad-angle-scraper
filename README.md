@@ -81,19 +81,32 @@ codewijzigingen nodig. Je kunt ook direct een Ad Library-URL
 een naam.
 
 De adverteerder wordt herkend op zijn Facebook-pagina (page ID), nooit op
-trefwoord, om te voorkomen dat ads van andere merken meegenomen worden.
-Levert de naam meerdere gelijkende pagina's op (een hoofdpagina, een
-fanpagina, een oude pagina, ...), geef dan `--domain` mee: de tool haalt
-dan de publieke "Info"-sectie van elke kandidaat op en kiest de pagina
-waarvan het **Website-veld** exact dat domein is (sterker signaal dan het
-domein ergens los tegenkomen, bv. in een e-mailadres). Zonder match valt
-de tool terug op de exacte naam-match en meldt de alternatieven in het
-rapport.
+een generiek trefwoord, om te voorkomen dat ads van andere merken
+meegenomen worden.
+
+`--domain` heeft twee functies:
+
+1. **Disambiguatie van de merknaam** — levert de naam meerdere gelijkende
+   pagina's op (een hoofdpagina, een fanpagina, een oude pagina, ...), dan
+   haalt de tool de publieke "Info"-sectie van elke kandidaat op en kiest
+   de pagina waarvan het **Website-veld** exact dat domein is.
+2. **De daadwerkelijke ad-zoekopdracht** — sommige adverteerders draaien
+   ads voor dezelfde site vanaf MEERDERE Facebook-pagina's tegelijk
+   (bureaus, back-up ad-accounts, rebrands, ...). Eén page ID filteren zou
+   dan ads missen. Daarom zoekt de tool, zodra `--domain` is meegegeven,
+   op **exacte tekstmatch van het domein** in plaats van op één page ID —
+   dat vangt alle pagina's die voor dit domein adverteren. Dit is de ene
+   uitzondering waarin trefwoord-zoeken wél veilig is: een domeinnaam is
+   uniek voor één bedrijf, in tegenstelling tot een merknaam of algemeen
+   woord dat andere merken ook kunnen gebruiken. Het stap 1-rapport laat
+   zien bij hoeveel verschillende pagina's ads gevonden zijn.
 
 Voorbeeld Vera's Copper: de naam "Vera's Copper" matcht zowel de pagina
 "Vera's Copper" (Business Service, Website-veld = veras-copper.com) als
-"Vera's Copper Jewelry" (Fan page, alleen een e-mailadres op dat domein).
-Met `--domain veras-copper.com` kiest de tool automatisch de eerste.
+"Vera's Copper Jewelry" (Fan page). Met `--domain veras-copper.com` wordt
+niet alleen de juiste pagina bevestigd, maar zoekt de tool ook echt op dat
+domein, zodat ads van eventuele andere pagina's die voor dezelfde site
+adverteren niet gemist worden.
 
 ## Output
 

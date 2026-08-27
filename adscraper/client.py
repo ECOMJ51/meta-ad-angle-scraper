@@ -6,6 +6,17 @@ country="ALL", which is what the Ad Library website itself sends when you
 pick "All countries". We also add our own persistent cursor/partial-result
 cache so a run that gets rate-limited midway can be resumed later without
 refetching pages we already have.
+
+Two crawl modes:
+- by page ID(s): the safest default when one Facebook page clearly owns
+  all the ads (search_type="PAGE").
+- by domain (exact phrase): some advertisers run ads for the same website
+  from SEVERAL different Facebook pages (agencies, backup ad accounts,
+  rebrands, ...). Filtering by a single page ID then silently misses ads.
+  Since a website domain is effectively unique to one business (unlike a
+  generic brand-name keyword), an EXACT PHRASE search for the domain is a
+  safe stand-in for "every ad promoting this specific site", without the
+  "other brands' ads leak in" problem a generic keyword search would have.
 """
 
 from __future__ import annotations
@@ -39,11 +50,15 @@ class CrawlIncomplete(Exception):
     """
 
 
+def _state_key(page_ids: list[str] | None, query: str) -> dict:
+    return {"page_ids": page_ids, "query": query}
+
+
 def _load_state(state_path: Path) -> dict:
     if state_path.exists():
         with open(state_path, encoding="utf-8") as f:
             return json.load(f)
-    return {"page_id": None, "cursor": None, "complete": False, "ads": []}
+    return {"key": None, "cursor": None, "complete": False, "ads": []}
 
 
 def _save_state(state_path: Path, state: dict) -> None:
@@ -54,26 +69,35 @@ def _save_state(state_path: Path, state: dict) -> None:
     tmp_path.replace(state_path)
 
 
-def crawl_all_active_ads(
-    page_id: str,
+def crawl_ads(
     state_path: Path,
+    *,
+    page_ids: list[str] | None = None,
+    query: str = "",
+    search_type: str = "PAGE",
     active_status: str = "ACTIVE",
     progress_cb: Callable[[int], None] | None = None,
 ) -> list[dict]:
-    """Fetch every ad for `page_id` matching `active_status`, across all
-    countries, resuming from `state_path` if a previous run left it
-    incomplete. Returns a list of plain dicts (Ad.to_dict()).
+    """Fetch every ad matching the given filter, across all countries,
+    resuming from `state_path` if a previous run left it incomplete.
+    Returns a list of plain dicts (Ad.to_dict()).
+
+    Either pass `page_ids` (search_type="PAGE") to restrict to one or more
+    known Facebook pages, or `query` + search_type="KEYWORD_EXACT_PHRASE"
+    to find every ad mentioning an exact phrase (e.g. a domain) regardless
+    of which page runs it.
 
     Raises CrawlIncomplete if Meta keeps rate-limiting us after
     RATE_LIMIT_MAX_ATTEMPTS backoff rounds on a single page; state is saved
     so a later rerun continues where this left off.
     """
+    key = _state_key(page_ids, query)
     state = _load_state(state_path)
-    if state.get("page_id") != page_id:
-        state = {"page_id": page_id, "cursor": None, "complete": False, "ads": []}
+    if state.get("key") != key:
+        state = {"key": key, "cursor": None, "complete": False, "ads": []}
 
     if state.get("complete"):
-        logger.info("Cache is already complete for page %s (%d ads).", page_id, len(state["ads"]))
+        logger.info("Cache is al compleet (%d ads).", len(state["ads"]))
         return state["ads"]
 
     seen_ids = {a["id"] for a in state["ads"]}
@@ -87,9 +111,9 @@ def crawl_all_active_ads(
             delay = RATE_LIMIT_BASE_DELAY
             while True:
                 response, next_cursor = collector.client.search_ads(
-                    query="",
-                    search_type="PAGE",
-                    page_ids=[page_id],
+                    query=query,
+                    search_type=search_type,
+                    page_ids=page_ids,
                     active_status=active_status,
                     country=COUNTRY_ALL,
                     cursor=cursor,
@@ -120,14 +144,12 @@ def crawl_all_active_ads(
                 break
 
             ads_data = response.get("ads", [])
-            new_count = 0
             for raw in ads_data:
                 ad = Ad.from_graphql_response(raw)
                 if ad.id in seen_ids:
                     continue
                 seen_ids.add(ad.id)
                 state["ads"].append(ad.to_dict())
-                new_count += 1
 
             if progress_cb:
                 progress_cb(len(state["ads"]))
@@ -144,3 +166,38 @@ def crawl_all_active_ads(
             time.sleep(2.5 + random.uniform(0, 1.5))
 
     return state["ads"]
+
+
+def crawl_all_active_ads(
+    page_id: str,
+    state_path: Path,
+    active_status: str = "ACTIVE",
+    progress_cb: Callable[[int], None] | None = None,
+) -> list[dict]:
+    """Back-compat wrapper: crawl a single Facebook page by ID."""
+    return crawl_ads(
+        state_path,
+        page_ids=[page_id],
+        search_type="PAGE",
+        active_status=active_status,
+        progress_cb=progress_cb,
+    )
+
+
+def crawl_ads_by_domain(
+    domain: str,
+    state_path: Path,
+    active_status: str = "ACTIVE",
+    progress_cb: Callable[[int], None] | None = None,
+) -> list[dict]:
+    """Crawl every ad that exact-phrase-matches `domain`, regardless of
+    which Facebook page runs it. Use this when one advertiser's ads are
+    known to be spread across multiple pages.
+    """
+    return crawl_ads(
+        state_path,
+        query=domain,
+        search_type="KEYWORD_EXACT_PHRASE",
+        active_status=active_status,
+        progress_cb=progress_cb,
+    )

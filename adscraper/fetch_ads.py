@@ -18,7 +18,7 @@ from typing import Any
 from curl_cffi import requests as curl_requests
 
 from adscraper.advertiser import resolve_advertiser
-from adscraper.client import crawl_all_active_ads
+from adscraper.client import crawl_ads, crawl_ads_by_domain
 from adscraper.config import CACHE_DIR, DEFAULT_TOP_N
 from adscraper.ranking import effective_reach, rank_ads
 from adscraper.utils import slugify
@@ -92,7 +92,16 @@ def run_step2(query: str, count: int = DEFAULT_TOP_N, domain: str | None = None)
     def progress(n: int) -> None:
         print(f"  ...{n} actieve ads opgehaald (metadata)", flush=True)
 
-    ads = crawl_all_active_ads(advertiser.page_id, state_path, active_status="ACTIVE", progress_cb=progress)
+    if domain:
+        ads = crawl_ads_by_domain(domain, state_path, active_status="ACTIVE", progress_cb=progress)
+    else:
+        ads = crawl_ads(
+            state_path,
+            page_ids=[advertiser.page_id],
+            search_type="PAGE",
+            active_status="ACTIVE",
+            progress_cb=progress,
+        )
     ranked = rank_ads(ads)[:count]
 
     selected: list[dict[str, Any]] = []

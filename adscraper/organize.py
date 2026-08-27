@@ -15,6 +15,7 @@ from adscraper.utils import first_n_words, slugify
 INDEX_COLUMNS = [
     "ad",
     "library_id",
+    "pagina",
     "datum",
     "reach",
     "format",
@@ -98,6 +99,7 @@ def run_step5(slug: str, advertiser_name: str) -> Path:
             f"ad-nummer   : ad{rank}\n"
             f"angle       : {angle_num:02d} - {ad['_angle_title']} ({angle_code})\n"
             f"library id  : {ad['library_id']}\n"
+            f"pagina      : {ad.get('page_name') or 'onbekend'}\n"
             f"datum       : {ad.get('start_date') or 'onbekend'}\n"
             f"reach       : {ad.get('reach_display') or 'onbekend'} (bron: {ad.get('reach_source')})\n"
             f"format      : {ad.get('format')}\n"
@@ -114,6 +116,7 @@ def run_step5(slug: str, advertiser_name: str) -> Path:
             {
                 "ad": f"ad{rank}",
                 "library_id": ad["library_id"],
+                "pagina": ad.get("page_name") or "",
                 "datum": ad.get("start_date") or "",
                 "reach": ad.get("reach_display") or "",
                 "format": ad.get("format") or "",
