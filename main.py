@@ -73,10 +73,24 @@ def cmd_organize(args: argparse.Namespace) -> None:
 
 
 def cmd_verify(args: argparse.Namespace) -> None:
+    from adscraper.validate import validate_topn
     from adscraper.verify import run_step6
 
     slug = _slug_for(args.query, args.domain)
+    ranking_ok = True
+    try:
+        ranking_ok = validate_topn(slug)
+    except FileNotFoundError as exc:
+        print(f"(Ranking-validatie overgeslagen: {exc})")
     ok = run_step6(slug, expected_count=args.count)
+    sys.exit(0 if (ok and ranking_ok) else 1)
+
+
+def cmd_validate_reach(args: argparse.Namespace) -> None:
+    from adscraper.validate import validate_topn
+
+    slug = _slug_for(args.query, args.domain)
+    ok = validate_topn(slug)
     sys.exit(0 if ok else 1)
 
 
@@ -154,11 +168,19 @@ def main() -> None:
     p_organize.add_argument("--domain", default=None, help=domain_help)
     p_organize.set_defaults(func=cmd_organize)
 
-    p_verify = sub.add_parser("verify", help="Stap 6: interne controle")
+    p_verify = sub.add_parser("verify", help="Stap 6: interne controle (incl. ranking-validatie)")
     p_verify.add_argument("query")
     p_verify.add_argument("--domain", default=None, help=domain_help)
     p_verify.add_argument("--count", type=int, default=None)
     p_verify.set_defaults(func=cmd_verify)
+
+    p_validate = sub.add_parser(
+        "validate-reach",
+        help="Los: controleer dat de top-N selectie echt de hoogste reach/impressies heeft (gratis, geen netwerk)",
+    )
+    p_validate.add_argument("query")
+    p_validate.add_argument("--domain", default=None, help=domain_help)
+    p_validate.set_defaults(func=cmd_validate_reach)
 
     p_spot = sub.add_parser("spotcheck", help="Stap 7 (optioneel): steekproef terugvergelijken met live Ad Library")
     p_spot.add_argument("query")

@@ -73,6 +73,10 @@ python main.py verify "Vera's Copper"
 
 # Optioneel, alleen op verzoek (stap 7):
 python main.py spotcheck "Vera's Copper" --sample 5
+
+# Los uit te voeren, gratis (geen netwerkverkeer): controleer dat de
+# geselecteerde/gerapporteerde top-N ads ook echt de hoogste reach hebben
+python main.py validate-reach "Vera's Copper" --domain veras-copper.com
 ```
 
 Volgende keer gewoon een andere naam/URL/domein meegeven — geen
@@ -145,6 +149,22 @@ Meta het ad-resultaten-endpoint direct blokkeren, ook al werkt de
 pagina-zoekopdracht (naam → page ID) daar wel. Draai de tool voor het echte
 werk op je eigen laptop/kantoor-IP — daar is dit endpoint doorgaans niet
 voorgeblokkeerd.
+
+## Ranking-validatie
+
+`python main.py validate-reach` (en `verify` doet dit automatisch mee)
+controleert, puur met de al gecachte data en zonder nieuwe Meta-calls, dat
+de top-N selectie ECHT de ads met de hoogste reach/impressies zijn:
+- vergelijkt de selectie met een opnieuw berekende ranking over de volledige
+  pool van actieve ads;
+- meldt expliciet als een niet-gekozen ad een hogere reach heeft dan de
+  laagst gekozen ad (een echte fout);
+- meldt apart (geen fout) wanneer meerdere ads exact dezelfde reach-waarde
+  delen als de grens-ad — dat gebeurt vaak omdat Meta reach als grove
+  bucket rapporteert (bv. ">100" voor elke laag-presterende ad) en zelf
+  geen fijner onderscheid meer geeft. Zo'n gelijke stand wordt consistent
+  op startdatum (nieuwste eerst) doorbroken, zodat de uitkomst
+  reproduceerbaar blijft.
 
 ## Stap 3 — duplicaten (geen AI)
 
