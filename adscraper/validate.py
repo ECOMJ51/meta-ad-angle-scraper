@@ -71,6 +71,18 @@ def validate_topn(slug: str) -> bool:
     print()
     print(f"Validatie ranking: {len(pool)} ads in de volledige pool, {n} geselecteerd/gerapporteerd.")
 
+    if canonical and n > 0:
+        top_ad = canonical[0]
+        bottom_ad = canonical[min(n, len(canonical)) - 1]
+        _val1, src1, disp1 = effective_reach(top_ad)
+        _valn, srcn, dispn = effective_reach(bottom_ad)
+        top_id = top_ad.get("ad_library_id") or top_ad.get("id")
+        bottom_id = bottom_ad.get("ad_library_id") or bottom_ad.get("id")
+        print()
+        print(f"  Ad 1  (hoogste van alle {len(canonical)} actieve ads): {disp1}  (bron: {src1}, Library ID {top_id})")
+        print(f"  Ad {n} (laagste binnen de top {n}):                    {dispn}  (bron: {srcn}, Library ID {bottom_id})")
+        print()
+
     ok = True
     missing = canonical_top_n - selected_set
     extra = selected_set - canonical_top_n
