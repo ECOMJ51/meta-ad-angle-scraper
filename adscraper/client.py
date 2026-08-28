@@ -206,12 +206,13 @@ def crawl_ads_by_domain(
 # The "See ad details" panel in the Ad Library UI calls a DIFFERENT GraphQL
 # query than the bulk search results, and only THAT query returns a real
 # "Reach" number (+ age/gender/location breakdown) for ads covered by the
-# EU/UK transparency rules -- the bulk search response never includes it.
-# This doc_id was captured from a real logged-in browser request (DevTools
-# -> Network -> filter "graphql" -> open an ad's "See ad details" -> right
-# click the request -> Copy as cURL). Meta rotates doc_ids every few weeks;
-# if this stops returning data, recapture a fresh one the same way.
-AD_DETAIL_DOC_ID = "6635716889819821"
+# EU/UK/Brazil transparency rules -- the bulk search response never
+# includes it. This doc_id was captured from a real logged-in browser
+# request (DevTools -> Network -> filter "graphql" -> open an ad's "See ad
+# details" -> right click the request -> Copy as cURL). Meta rotates
+# doc_ids every few weeks; if this stops returning data, recapture a fresh
+# one the same way and update this constant.
+AD_DETAIL_DOC_ID = "25068828942793558"
 
 
 def fetch_ad_reach_detail(
@@ -221,7 +222,7 @@ def fetch_ad_reach_detail(
     country: str = "ALL",
 ) -> dict | None:
     """Fetch the raw 'ad details' GraphQL response for one ad -- the only
-    place Meta exposes a real Reach number for EU/UK-covered ads.
+    place Meta exposes a real Reach number for EU/UK/Brazil-covered ads.
 
     Returns the parsed JSON dict, or None on failure. This is a per-ad
     network call: fine for a handful of ads (e.g. the selected top N),
@@ -239,7 +240,9 @@ def fetch_ad_reach_detail(
         "sessionID": "",
         "source": None,
         "isAdNonPolitical": True,
-        "isAdNotAAAEligible": False,
+        # Must be True -- False makes Meta reject the request outright
+        # (confirmed against a real captured request).
+        "isAdNotAAAEligible": True,
     }
 
     # This query is picky: a real browser sends a much LEANER payload for it
@@ -307,14 +310,31 @@ def fetch_ad_reach_detail(
 
 
 def extract_reach_from_detail(data: dict) -> dict:
-    """Best-effort scan of an ad-detail response for reach-related fields.
+    """Extract the real Reach number from an ad-detail response.
 
-    Meta's exact response shape for this query isn't publicly documented,
-    so this walks the whole tree looking for common field-name patterns
-    instead of assuming one fixed structure. Returns every match found so
-    a human can sanity-check which field is the real "Reach" figure.
+    The confirmed location is:
+        data.ad_library_main.ad_details.transparency_by_location
+            .{uk,eu,br}_transparency.total_reach
+    Ads only carry a number here if they're covered by the EU/UK/Brazil
+    transparency rules; otherwise all three blocks are empty and there is
+    genuinely no reach figure to show (never fabricate one in that case).
+    We return the first of uk/eu/br that has a number, plus a best-effort
+    generic scan as a fallback in case Meta changes this shape again.
     """
-    found: dict = {"reach_values": [], "breakdowns": []}
+    found: dict = {"reach_values": [], "breakdowns": [], "source": None}
+
+    try:
+        ad_details = data["data"]["ad_library_main"]["ad_details"]
+        transparency = ad_details.get("transparency_by_location") or {}
+        for region in ("uk", "eu", "br"):
+            block = transparency.get(f"{region}_transparency") or {}
+            total_reach = block.get("total_reach")
+            if isinstance(total_reach, (int, float)) and total_reach:
+                found["reach_values"].append((f"{region}_transparency.total_reach", total_reach))
+                found["source"] = region
+                break
+    except (KeyError, TypeError, AttributeError):
+        pass
 
     def walk(node):
         if isinstance(node, dict):
@@ -329,5 +349,7 @@ def extract_reach_from_detail(data: dict) -> dict:
             for item in node:
                 walk(item)
 
-    walk(data)
+    if not found["reach_values"]:
+        walk(data)
+
     return found
