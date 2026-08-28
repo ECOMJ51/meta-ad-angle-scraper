@@ -14,6 +14,7 @@ we report it explicitly so that's never mistaken for silent data loss.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,44 @@ def _load_selection(cache_dir: Path) -> tuple[list[str], int]:
     raise FileNotFoundError(
         "Geen selected_ads.json of step1_top_ranked.json gevonden -- draai eerst 'reach' (of 'fetch')."
     )
+
+
+def _print_distribution(pool: list[dict[str, Any]]) -> None:
+    """Show exactly how many distinct reach/impression values exist across
+    the pool. This is the honest answer to "why do ad1 and adN show the
+    same number": if Meta only ever reports one coarse bucket for most of
+    an advertiser's ads, that bucket IS the true ceiling of what's known,
+    for everyone in it -- this makes that visible instead of implicit.
+    """
+    buckets: Counter[tuple[str, str]] = Counter()
+    bucket_values: dict[tuple[str, str], float | None] = {}
+    for ad in pool:
+        val, source, display = effective_reach(ad)
+        key = (source, display) if val is not None else ("geen data", "-")
+        buckets[key] += 1
+        bucket_values[key] = val
+
+    def sort_key(item):
+        key, _count = item
+        val = bucket_values[key]
+        return (val is not None, val or 0.0)
+
+    ranked_buckets = sorted(buckets.items(), key=sort_key, reverse=True)
+
+    print()
+    print(f"Reach-verdeling over alle {len(pool)} actieve ads (per unieke waarde die Meta teruggeeft):")
+    for (source, display), count in ranked_buckets:
+        label = "geen reach-cijfer" if source == "geen data" else f"{display}  (bron: {source})"
+        print(f"  {count:>5} ads  ->  {label}")
+
+    distinct_with_data = len({k for k in buckets if k[0] != "geen data"})
+    if distinct_with_data <= 1 and distinct_with_data > 0:
+        print(
+            "  Let op: Meta geeft hier maar ÉÉN onderscheidende waarde voor alle ads met data terug "
+            "(vaak de minimale bucket, bv. '>100'). Binnen die groep is er dus geen echt reach-verschil "
+            "te meten -- 'top N op reach' is dan feitelijk 'top N op startdatum binnen de ads die "
+            "minstens die minimale drempel hebben gehaald'."
+        )
 
 
 def validate_topn(slug: str) -> bool:
@@ -134,5 +173,7 @@ def validate_topn(slug: str) -> bool:
     n_no_data = sum(1 for a in pool if effective_reach(a)[0] is None)
     if n_no_data:
         print(f"Ter info: {n_no_data}/{len(pool)} ads in de volledige pool hebben helemaal geen reach-cijfer van Meta.")
+
+    _print_distribution(pool)
 
     return ok
