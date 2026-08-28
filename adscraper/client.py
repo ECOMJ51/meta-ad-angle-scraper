@@ -244,11 +244,13 @@ def fetch_ad_reach_detail(
 
     # This query is picky: a real browser sends a much LEANER payload for it
     # than for the bulk search query (no __hs/__rev/__spin_*/jazoest/etc
-    # telemetry fields at all -- just identity + tokens + the query itself).
-    # Sending the extra fields that _build_graphql_payload() normally adds
-    # (tuned for the search query) makes Meta reject this one with a vague
-    # "Something went wrong" -- so we build a minimal payload by hand here,
-    # matching a real captured "Copy as cURL" for this exact query.
+    # telemetry fields at all -- just identity + tokens + the query itself,
+    # matching a real captured "Copy as cURL" byte-for-byte):
+    #   av=<uid>&__user=<uid>&__csr=&fb_dtsg=...&lsd=...&variables=...
+    #   &server_timestamps=true&doc_id=...
+    # Sending extra fields (like the __hs/__rev/jazoest/__a telemetry that
+    # _build_graphql_payload() adds for the search query) makes Meta reject
+    # this one, so we build the payload by hand here instead.
     user_id = "0"
     try:
         cookie_user = client.session.cookies.get("c_user")
@@ -260,15 +262,13 @@ def fetch_ad_reach_detail(
     payload: dict[str, str] = {
         "av": user_id,
         "__user": user_id,
-        "__a": "1",
+        "__csr": client._tokens.get("__csr", ""),
         "fb_dtsg": client._tokens.get("fb_dtsg", ""),
         "lsd": client._tokens.get("lsd", ""),
-        "server_timestamps": "true",
         "variables": json.dumps(variables, separators=(",", ":")),
+        "server_timestamps": "true",
         "doc_id": AD_DETAIL_DOC_ID,
     }
-    if "__csr" in client._tokens:
-        payload["__csr"] = client._tokens["__csr"]
 
     headers = dict(client._fingerprint.get_graphql_headers())
     headers["x-fb-friendly-name"] = "AdLibraryAdDetailsQuery"
