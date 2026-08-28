@@ -201,3 +201,109 @@ def crawl_ads_by_domain(
         active_status=active_status,
         progress_cb=progress_cb,
     )
+
+
+# The "See ad details" panel in the Ad Library UI calls a DIFFERENT GraphQL
+# query than the bulk search results, and only THAT query returns a real
+# "Reach" number (+ age/gender/location breakdown) for ads covered by the
+# EU/UK transparency rules -- the bulk search response never includes it.
+# This doc_id was captured from a real logged-in browser request (DevTools
+# -> Network -> filter "graphql" -> open an ad's "See ad details" -> right
+# click the request -> Copy as cURL). Meta rotates doc_ids every few weeks;
+# if this stops returning data, recapture a fresh one the same way.
+AD_DETAIL_DOC_ID = "6635716889819821"
+
+
+def fetch_ad_reach_detail(
+    collector: MetaAdsCollector,
+    ad_archive_id: str,
+    page_id: str = "",
+    country: str = "ALL",
+) -> dict | None:
+    """Fetch the raw 'ad details' GraphQL response for one ad -- the only
+    place Meta exposes a real Reach number for EU/UK-covered ads.
+
+    Returns the parsed JSON dict, or None on failure. This is a per-ad
+    network call: fine for a handful of ads (e.g. the selected top N),
+    far too slow/rate-limit-prone to run over an entire pool of
+    hundreds or thousands of ads.
+    """
+    client = collector.client
+    if not client._initialized:
+        client.initialize()
+
+    variables = {
+        "adArchiveID": str(ad_archive_id),
+        "pageID": page_id,
+        "country": country,
+        "sessionID": "",
+        "source": None,
+        "isAdNonPolitical": True,
+        "isAdNotAAAEligible": False,
+    }
+    payload = client._build_graphql_payload(
+        doc_id=AD_DETAIL_DOC_ID,
+        variables=variables,
+        friendly_name="AdLibraryAdDetailsQuery",
+    )
+    headers = dict(client._fingerprint.get_graphql_headers())
+    headers["x-fb-friendly-name"] = "AdLibraryAdDetailsQuery"
+    headers["x-fb-lsd"] = client._tokens.get("lsd", "")
+    if "x-asbd-id" in client._tokens:
+        headers["x-asbd-id"] = client._tokens["x-asbd-id"]
+    headers["referer"] = f"{client.AD_LIBRARY_URL}?id={ad_archive_id}"
+
+    try:
+        response = client._make_graphql_request(payload, headers)
+    except Exception as exc:  # noqa: BLE001 - best-effort enrichment, never fatal
+        logger.warning("Ad-detail request mislukt voor %s: %s", ad_archive_id, exc)
+        return None
+
+    if response.status_code != 200:
+        logger.warning(
+            "Ad-detail request gaf status %s voor %s", response.status_code, ad_archive_id
+        )
+        return None
+
+    text = response.text
+    if text.startswith("for (;;);"):
+        text = text[9:]
+
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        logger.warning("Kon ad-detail response niet parsen voor %s", ad_archive_id)
+        return None
+
+    if "errors" in data and not data.get("data"):
+        logger.warning("Ad-detail errors voor %s: %s", ad_archive_id, data.get("errors"))
+        return None
+
+    return data
+
+
+def extract_reach_from_detail(data: dict) -> dict:
+    """Best-effort scan of an ad-detail response for reach-related fields.
+
+    Meta's exact response shape for this query isn't publicly documented,
+    so this walks the whole tree looking for common field-name patterns
+    instead of assuming one fixed structure. Returns every match found so
+    a human can sanity-check which field is the real "Reach" figure.
+    """
+    found: dict = {"reach_values": [], "breakdowns": []}
+
+    def walk(node):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                lk = k.lower()
+                if isinstance(v, (int, float)) and "reach" in lk:
+                    found["reach_values"].append((k, v))
+                if isinstance(v, list) and ("reach" in lk or "breakdown" in lk):
+                    found["breakdowns"].append((k, v))
+                walk(v)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(data)
+    return found

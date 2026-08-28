@@ -23,6 +23,14 @@ Pass --domain whenever a name search could match more than one Facebook
 page (a brand's main page, a fan page, an old page, ...): the tool then
 checks each candidate's public "About" section for that domain (Website
 field first, then any mention) before falling back to a plain name match.
+
+Extra (optional, per-ad) reach enrichment:
+
+    # test the ad-detail GraphQL query on one ad and inspect the raw response
+    python main.py debug-ad-detail 1730644864639160
+
+    # enrich the already-downloaded top-N with real per-ad reach numbers
+    python main.py enrich-reach "Vera's Copper" --domain veras-copper.com
 """
 
 from __future__ import annotations
@@ -92,6 +100,19 @@ def cmd_validate_reach(args: argparse.Namespace) -> None:
     slug = _slug_for(args.query, args.domain)
     ok = validate_topn(slug)
     sys.exit(0 if ok else 1)
+
+
+def cmd_debug_ad_detail(args: argparse.Namespace) -> None:
+    from adscraper.enrich import debug_ad_detail
+
+    debug_ad_detail(args.library_id, country=args.country)
+
+
+def cmd_enrich_reach(args: argparse.Namespace) -> None:
+    from adscraper.enrich import run_enrich_reach
+
+    slug = _slug_for(args.query, args.domain)
+    run_enrich_reach(slug, limit=args.limit, save_raw=args.save_raw)
 
 
 def cmd_spotcheck(args: argparse.Namespace) -> None:
@@ -181,6 +202,24 @@ def main() -> None:
     p_validate.add_argument("query")
     p_validate.add_argument("--domain", default=None, help=domain_help)
     p_validate.set_defaults(func=cmd_validate_reach)
+
+    p_debug_detail = sub.add_parser(
+        "debug-ad-detail",
+        help="Test/debug: haal de 'ad details' GraphQL-response op voor 1 ad en bekijk de ruwe data",
+    )
+    p_debug_detail.add_argument("library_id", help="Ad Library ID (het lange getal, bv. 1730644864639160)")
+    p_debug_detail.add_argument("--country", default="ALL")
+    p_debug_detail.set_defaults(func=cmd_debug_ad_detail)
+
+    p_enrich = sub.add_parser(
+        "enrich-reach",
+        help="Los (na 'fetch'): haal de echte per-ad Reach op via de ad-detail query (1 request per ad)",
+    )
+    p_enrich.add_argument("query")
+    p_enrich.add_argument("--domain", default=None, help=domain_help)
+    p_enrich.add_argument("--limit", type=int, default=None, help="Alleen de eerste N (op rank) verrijken")
+    p_enrich.add_argument("--save-raw", action="store_true", help="Bewaar ook de volledige raw response per ad")
+    p_enrich.set_defaults(func=cmd_enrich_reach)
 
     p_spot = sub.add_parser("spotcheck", help="Stap 7 (optioneel): steekproef terugvergelijken met live Ad Library")
     p_spot.add_argument("query")

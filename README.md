@@ -40,6 +40,10 @@ Deze tool valt daarom automatisch terug in deze volgorde:
 Elk .txt-bestand en de `_index.csv` vermelden welke bron gebruikt is, zodat
 nooit een cijfer wordt gepresenteerd dat Meta niet daadwerkelijk publiceert.
 
+Zie ook de sectie "Echte per-ad Reach ophalen" verderop in dit document:
+daarmee kun je, los van de hoofdflow, per ad het fijnmazige Reach-cijfer
+ophalen dat Facebook alleen in de "See ad details"-popup toont.
+
 ## Installatie
 
 ```bash
@@ -166,6 +170,54 @@ de top-N selectie ECHT de ads met de hoogste reach/impressies zijn:
   op startdatum (nieuwste eerst) doorbroken, zodat de uitkomst
   reproduceerbaar blijft.
 
+## Echte per-ad Reach ophalen (optioneel, los commando)
+
+De reach die de bulk-zoekopdracht (stap 1/2) teruggeeft is vaak grof (zie
+hierboven). Facebook laat in de UI zelf, via "See ad summary details" ->
+"See ad details", wel een fijnmazig Reach-cijfer zien voor ads die onder de
+EU/UK-transparantieregels vallen. Dat cijfer komt uit een ANDERE, losse
+GraphQL-aanvraag dan de bulk-zoekopdracht, en die aanvraag vereist -- anders
+dan de bulk-zoekopdracht -- een ingelogde facebook.com-sessie.
+
+Zo gebruik je dit:
+
+1. Log in op facebook.com in je browser, open de Ad Library, open een ad,
+   klik "See ad summary details" -> "See ad details".
+2. DevTools -> tab **Network** -> filter op `graphql` -> klik de aanvraag
+   die verschijnt zodra het detail-paneel opent -> rechtermuisklik ->
+   **Copy** -> **Copy as cURL (bash)**.
+3. Plak dat commando in een editor. Kopieer de waarde na `-b '...'`
+   (alles tussen de aanhalingstekens, bv. `datr=...; sb=...; c_user=...; xs=...`).
+4. Zet die waarde in `.env` als `FB_LOGIN_COOKIE=...` (zie `.env.example`).
+5. Test met één ad, zonder de rest van de pipeline te raken:
+
+```bash
+python main.py debug-ad-detail 1730644864639160
+```
+
+   Dit slaat de volledige ruwe response op in `ad_detail_<id>.json` en
+   print alle velden waarin het woord "reach" voorkomt. Klopt dat cijfer
+   met wat je in de browser ziet? Stuur me anders de inhoud van dat
+   bestand, dan verfijn ik de parser (Meta's exacte veldnamen voor deze
+   specifieke query zijn niet gedocumenteerd).
+
+6. Zodra dat werkt, verrijk je de al gedownloade top-N (na `fetch`):
+
+```bash
+python main.py enrich-reach "Vera's Copper" --domain veras-copper.com
+# --limit 10  om eerst met een klein aantal te testen
+# --save-raw  om ook de volledige raw response per ad te bewaren
+```
+
+   Dit voegt per ad `true_reach_status` en `true_reach_raw_fields` toe aan
+   `cache/<slug>/selected_ads.json`, resumable net als stap 1/2 (al gedane
+   ads worden overgeslagen bij een herstart).
+
+Let op: dit doc_id/deze aanvraag is niet officieel gedocumenteerd door Meta
+en kan na verloop van tijd stoppen met werken (Meta roteert interne
+identifiers zo nu en dan). Werkt `debug-ad-detail` op een dag niet meer,
+herhaal dan stap 1-3 hierboven om een nieuwe cURL te vangen en stuur me die.
+
 ## Stap 3 — duplicaten (geen AI)
 
 Puur in code, met perceptuele beeld-hash (`imagehash.phash`, drempel
@@ -177,11 +229,11 @@ houdt de ad met de hoogste reach status "origineel".
 ## Projectstructuur
 
 ```
-main.py                 CLI met subcommando's reach/fetch/dedupe/angles/organize/verify/spotcheck/run
+main.py                 CLI met subcommando's reach/fetch/dedupe/angles/organize/verify/spotcheck/run/debug-ad-detail/enrich-reach
 adscraper/
   config.py              paden, model-naam, drempelwaarden
   advertiser.py          naam/URL -> page ID (nooit trefwoord)
-  client.py              hervatbare crawl + rate-limit backoff (country=ALL)
+  client.py              hervatbare crawl + rate-limit backoff (country=ALL) + ad-detail query
   ranking.py             reach-fallback-logica + sorteren
   reach_report.py        stap 1
   fetch_ads.py            stap 2
@@ -189,7 +241,8 @@ adscraper/
   angles.py               stap 4 (Anthropic, twee doorgangen)
   organize.py             stap 5
   verify.py               stap 6
-  spotcheck.py            stap 7 (optioneel)
+  spotcheck.py             stap 7 (optioneel)
+  enrich.py                echte per-ad Reach ophalen (optioneel, zie hierboven)
 cache/                   ruwe, hervatbare scrape-state (gitignored)
 output/                  eindresultaat per concurrent (gitignored)
 ```

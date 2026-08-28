@@ -31,6 +31,15 @@ TYPEAHEAD_COUNTRY = "US"  # only used to resolve a page name -> page ID
 
 PAGE_SIZE = 30  # ads per GraphQL page (library's practical max)
 
+# Optional: cookies from a logged-in facebook.com browser session, copied as
+# the raw "k=v; k2=v2" string (e.g. the -b '...' value from a "Copy as
+# cURL" DevTools export). The bulk search/reach report works fine without
+# this (Meta serves the Ad Library publicly), but the single-ad "ad
+# details" query used by enrich-reach/debug-ad-detail appears to require an
+# authenticated session -- without this, that query returns an error.
+# NEVER commit a real value for this; keep it in your local .env only.
+FB_LOGIN_COOKIE = os.environ.get("FB_LOGIN_COOKIE") or None
+
 # Rate-limit / retry behaviour for the resumable crawl (step 1 & 2).
 RATE_LIMIT_BASE_DELAY = 30.0  # seconds, first backoff step
 RATE_LIMIT_MAX_DELAY = 600.0  # seconds, cap per wait (10 min)
